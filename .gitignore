@@ -1,0 +1,8 @@
+# Public source tree only
+/*
+!/.gitignore
+!/README.md
+!/mahjong_studio/
+!/docs/
+/docs/*
+!/docs/三端悬浮出牌教程.md
