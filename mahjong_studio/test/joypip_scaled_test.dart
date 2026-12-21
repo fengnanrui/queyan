@@ -43,6 +43,20 @@ void main() {
     final row = readJoyPip((img.encodePng(table), faces, null));
     expect(row.map((tile) => tile.id), ids);
     expect(row.every((tile) => tile.enabled), isTrue);
+
+    // A results dialog can fit an entire miniature row in the hand strip.
+    // At the same scale on a purple table it must remain readable.
+    final wide = img.Image(width: 1500, height: 400);
+    final tiles = img.copyCrop(table, x: 100, y: 330, width: 530, height: 48);
+    for (final panel in [false, true]) {
+      img.fill(
+        wide,
+        color: panel ? img.ColorRgb8(18, 27, 42) : img.ColorRgb8(46, 40, 72),
+      );
+      img.compositeImage(wide, tiles, dstX: 480, dstY: 330);
+      final result = readJoyPip((img.encodePng(wide), faces, null));
+      expect(result.map((tile) => tile.id), panel ? <int>[] : ids);
+    }
   });
 
   final folder = Directory('../recovered/native/android');

@@ -57,8 +57,8 @@ class RuleEngine {
       'options': [],
     };
     if (mode == SichuanAfterWin.battle) return status('你已胡牌离场，继续观察其他玩家，终局后记分。');
-    if (hand.isEmpty ||
-        hand.length + openMelds * 3 != 14 ||
+    if (hand.isEmpty) return status('未看到完整手牌。若已结算，请点「新一局」。');
+    if (hand.length + openMelds * 3 != 14 ||
         selectable == null ||
         selectable.isEmpty) {
       return status('手牌已锁定，等待下一次摸牌或游戏的胡牌提示。');

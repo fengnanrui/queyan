@@ -196,6 +196,22 @@ List<JoyPipTile> _readRow(
   for (var i = 1; i < aligned.length; i++) {
     if (aligned[i].x - aligned[i - 1].x > aligned[i - 1].w * 1.8) return [];
   }
+  // The results dialog can show another player's complete hand inside
+  // the bottom strip. Its miniature tiles sit on a navy panel on both
+  // sides, unlike the purple table. Keep small hands on wide tables.
+  bool onResultsPanel(int x, Region tile) {
+    if (x < 0 || x >= w) return false;
+    final p = image.getPixel(x, top + tile.y + tile.h ~/ 2);
+    return p.r < 35 && p.g > p.r && p.b > p.g && p.b < 62;
+  }
+
+  final first = aligned.first;
+  final last = aligned.last;
+  if (first.w < w * .03 &&
+      onResultsPanel(first.x - first.w ~/ 3, first) &&
+      onResultsPanel(last.x + last.w + last.w ~/ 3, last)) {
+    return [];
+  }
   final row = <JoyPipTile>[];
   for (final r in aligned) {
     final bg = [0, 0, 0];
