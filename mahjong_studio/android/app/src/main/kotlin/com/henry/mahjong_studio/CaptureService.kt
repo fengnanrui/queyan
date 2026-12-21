@@ -13,6 +13,7 @@ import android.view.*
 import android.widget.TextView
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 
 class CaptureService: Service() {
     companion object {var instance:CaptureService?=null;var ready:((String?)->Unit)?=null}
@@ -47,11 +48,54 @@ class CaptureService: Service() {
         return START_NOT_STICKY
     }
     private fun resize(w:Int,h:Int) {width=w;height=h;display?.surface=null;reader?.close();reader=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,2);display?.resize(w,h,resources.displayMetrics.densityDpi);display?.surface=reader!!.surface}
-    fun frame(result:MethodChannel.Result) {
-        try {val image=reader?.acquireLatestImage();if(image==null){result.error("NO_FRAME","等待新画面",null);return}
-            image.use {val plane=it.planes[0];val padded=Bitmap.createBitmap(plane.rowStride/plane.pixelStride,it.height,Bitmap.Config.ARGB_8888);padded.copyPixelsFromBuffer(plane.buffer)
-                val cropped=Bitmap.createBitmap(padded,0,0,it.width,it.height);val out=ByteArrayOutputStream();cropped.compress(Bitmap.CompressFormat.PNG,100,out);result.success(out.toByteArray());if(cropped!==padded)cropped.recycle();padded.recycle()}
-        } catch(e:Exception) {result.error("FRAME",e.message,null)}
+    private val encoder = Executors.newSingleThreadExecutor()
+    private var encoding = false
+
+    fun frame(result: MethodChannel.Result, handStrip: Boolean) {
+        if (encoding) {
+            result.error("NO_FRAME", "上一帧仍在处理", null)
+            return
+        }
+        // Only touch ImageReader on the main thread. Copy the pixels before
+        // resize/stop can close the image, and encode the owned bitmap off it.
+        val current = reader
+        val bitmap = try {
+            val image = current?.acquireLatestImage()
+            if (image == null) {
+                result.error("NO_FRAME", "等待新画面", null)
+                return
+            }
+            image.use {
+                val plane = it.planes[0]
+                val padded = Bitmap.createBitmap(plane.rowStride / plane.pixelStride,
+                    it.height, Bitmap.Config.ARGB_8888)
+                padded.copyPixelsFromBuffer(plane.buffer)
+                val top = if (handStrip) (it.height * 0.72).toInt() else 0
+                Bitmap.createBitmap(padded, 0, top, it.width, it.height - top).also { cropped ->
+                    if (cropped !== padded) padded.recycle()
+                }
+            }
+        } catch (e: Exception) {
+            result.error("FRAME", e.message, null)
+            return
+        }
+        encoding = true
+        encoder.execute {
+            val encoded = runCatching {
+                val out = ByteArrayOutputStream()
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+                out.toByteArray()
+            }
+            bitmap.recycle()
+            handler.post {
+                encoding = false
+                if (reader !== current) {
+                    result.error("NO_FRAME", "画面已切换", null)
+                } else {
+                    encoded.fold({ result.success(it) }, { result.error("FRAME", it.message, null) })
+                }
+            }
+        }
     }
     fun overlay(text:String) {
         if(panel==null){val wm=getSystemService(WINDOW_SERVICE) as WindowManager;val tv=TextView(this);tv.setTextColor(Color.rgb(245,225,180));tv.background=android.graphics.drawable.GradientDrawable().apply {setColor(Color.argb(242,18,46,44));cornerRadius=18f*resources.displayMetrics.density;setStroke((resources.displayMetrics.density).toInt(),Color.argb(90,219,195,137))};tv.elevation=8f*resources.displayMetrics.density;tv.setPadding(24,20,24,20);tv.textSize=15f
@@ -60,5 +104,5 @@ class CaptureService: Service() {
         panel?.text=text
     }
     fun hideOverlay(){val previous=panel;panel=null;previous?.let{try{(getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it)}catch(_:IllegalArgumentException){}}}
-    override fun onDestroy(){instance=null;hideOverlay();display?.release();display=null;reader?.close();reader=null;val old=projection;projection=null;old?.stop();super.onDestroy()}
+    override fun onDestroy(){encoder.shutdown();instance=null;hideOverlay();display?.release();display=null;reader?.close();reader=null;val old=projection;projection=null;old?.stop();super.onDestroy()}
 }

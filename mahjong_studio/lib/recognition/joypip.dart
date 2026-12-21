@@ -142,6 +142,27 @@ List<JoyPipTile> readJoyPip((Uint8List, JoyPipFaces, NormalizedRegion?) args) {
       if (low > 85 && high - low < 26) mask[y * w + x] = 1;
     }
   }
+  // On scaled captures a gray seam can connect two neighboring faces.
+  // Retry segmentation only if no complete hand survived the original mask.
+  final row = _readRow(image, args.$2, mask, top, h, rect != null);
+  if (row.isNotEmpty) return row;
+  for (var i = 0; i < mask.length; i++) {
+    if (mask[i] == 0) continue;
+    final p = image.getPixel(i % w, top + i ~/ w, pixel);
+    if (math.min(p.r, math.min(p.g, p.b)) <= 95) mask[i] = 0;
+  }
+  return _readRow(image, args.$2, mask, top, h, rect != null);
+}
+
+List<JoyPipTile> _readRow(
+  img.Image image,
+  JoyPipFaces faces,
+  Uint8List mask,
+  int top,
+  int h,
+  bool cropped,
+) {
+  final w = image.width;
   final boxes =
       components(mask, w, h)
           .where(
@@ -151,7 +172,7 @@ List<JoyPipTile> readJoyPip((Uint8List, JoyPipFaces, NormalizedRegion?) args) {
                 r.h / r.w > 1.12 &&
                 r.h / r.w < 1.65 &&
                 r.area > r.w * r.h * .35 &&
-                (rect != null || top + r.y > image.height * .78),
+                (cropped || top + r.y > image.height * .78),
           )
           .toList()
         ..sort((a, b) => a.x.compareTo(b.x));
@@ -189,7 +210,7 @@ List<JoyPipTile> readJoyPip((Uint8List, JoyPipFaces, NormalizedRegion?) args) {
         bg[2] = math.max(bg[2], p.b.toInt());
       }
     }
-    final id = args.$2.identify(image, r, top, bg);
+    final id = faces.identify(image, r, top, bg);
     if (id == null) return [];
     row.add((
       id: id,

@@ -164,14 +164,14 @@ final class QueyanCaptureBridge: NSObject {
 
   private func showOverlay(_ args: [String: Any]) {
     if overlay == nil {
-      let panel = NSPanel(contentRect: NSRect(x: 100, y: 100, width: 340, height: 360), styleMask: [.titled, .closable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+      let panel = NSPanel(contentRect: NSRect(x: 100, y: 100, width: 320, height: 142), styleMask: [.titled, .closable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
       panel.title = "雀研 · 实时建议"
       panel.level = .floating
       panel.isReleasedWhenClosed = false
       panel.hidesOnDeactivate = false
       panel.isMovableByWindowBackground = true
       panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-      panel.minSize = NSSize(width: 280, height: 240)
+      panel.minSize = NSSize(width: 280, height: 158)
       let effect = NSVisualEffectView(frame: panel.contentView!.bounds)
       effect.material = .hudWindow; effect.blendingMode = .behindWindow; effect.state = .active
       effect.autoresizingMask = [.width, .height]
@@ -181,17 +181,35 @@ final class QueyanCaptureBridge: NSObject {
       let body = NSTextField(wrappingLabelWithString: "")
       body.font = .systemFont(ofSize: 16); body.textColor = .secondaryLabelColor
       for label in [title, body] { label.translatesAutoresizingMaskIntoConstraints = false; effect.addSubview(label) }
-      NSLayoutConstraint.activate([title.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 22),title.topAnchor.constraint(equalTo: effect.topAnchor, constant: 22), title.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -22),body.leadingAnchor.constraint(equalTo: title.leadingAnchor),body.trailingAnchor.constraint(equalTo: title.trailingAnchor),body.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 18),body.bottomAnchor.constraint(lessThanOrEqualTo: effect.bottomAnchor, constant: -22)])
+      NSLayoutConstraint.activate([title.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 22),title.topAnchor.constraint(equalTo: effect.topAnchor, constant: 22), title.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -22),body.leadingAnchor.constraint(equalTo: title.leadingAnchor),body.trailingAnchor.constraint(equalTo: title.trailingAnchor),body.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 10),body.bottomAnchor.constraint(lessThanOrEqualTo: effect.bottomAnchor, constant: -14)])
       if let frame = lastWindowFrame, let screen = NSScreen.main {
         let visible = screen.visibleFrame
-        let x = min(max(visible.minX, frame.maxX + 12), visible.maxX - 340)
-        let y = min(max(visible.minY, screen.frame.maxY - frame.midY - 180), visible.maxY - 360)
+        let x = min(max(visible.minX, frame.maxX + 12), visible.maxX - panel.frame.width)
+        let y = min(max(visible.minY, screen.frame.maxY - frame.midY - panel.frame.height / 2), visible.maxY - panel.frame.height)
         panel.setFrameOrigin(NSPoint(x: x, y: y))
       }
       panel.contentView = effect; overlay = panel; overlayText = body; overlayTitle = title
     }
-    overlayTitle?.stringValue = args["title"] as? String ?? "实时建议"
-    overlayText?.stringValue = args["text"] as? String ?? "等待识别"
+    let status = args["title"] as? String ?? "实时建议"
+    let message = args["text"] as? String ?? "等待识别"
+    let lines = message.split(separator: "\n", maxSplits: 1)
+    let hasChoice = message.hasPrefix("首选打 ") && lines.count == 2
+    overlayTitle?.stringValue = hasChoice ? String(lines[0]) : status
+    overlayTitle?.font = .systemFont(ofSize: hasChoice ? 28 : 19, weight: .semibold)
+    overlayText?.stringValue = hasChoice ? String(lines[1]) : message
+    // Expand only when a long instruction would be clipped. Keep the top edge
+    // anchored and preserve a larger size chosen by the player.
+    if let panel = overlay, let body = overlayText, let content = panel.contentView {
+      body.preferredMaxLayoutWidth = content.bounds.width - 44
+      content.layoutSubtreeIfNeeded()
+      let extra = ceil(content.fittingSize.height - content.bounds.height)
+      if extra > 0 {
+        var frame = panel.frame
+        frame.origin.y -= extra
+        frame.size.height += extra
+        panel.setFrame(frame, display: true)
+      }
+    }
     overlay?.orderFrontRegardless()
   }
 }

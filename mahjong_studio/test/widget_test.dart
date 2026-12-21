@@ -137,6 +137,38 @@ void main() {
     },
   );
 
+  testWidgets('unchanged empty table retries failed overlay only', (
+    tester,
+  ) async {
+    final bytes = File('test/fixtures/vision_0.png').readAsBytesSync();
+    var sent = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('queyan/capture'), (
+          call,
+        ) async {
+          if (call.method == 'captureFrame') return bytes;
+          if (call.method == 'showOverlay' && ++sent == 1) {
+            throw PlatformException(code: 'OVERLAY_FAILED');
+          }
+          return null;
+        });
+    await tester.pumpWidget(const Studio());
+    final dynamic state = tester.state(find.byType(TablePage));
+    state.profiles.selected = state.profiles.items.length - 1;
+    state.live = true;
+    state.overlay = true;
+    await tester.runAsync(() async {
+      state.imageQueue = Future<void>.value();
+      await state.captureTick().timeout(const Duration(seconds: 4));
+      expect(state.hand, isEmpty);
+      expect(state.lastLiveSnapshot, isNull);
+      await state.captureTick();
+      await state.captureTick();
+    });
+    expect(sent, 2);
+    expect(state.analysis['state'], 'waiting');
+  });
+
   for (final size in [
     const Size(320, 640),
     const Size(390, 844),

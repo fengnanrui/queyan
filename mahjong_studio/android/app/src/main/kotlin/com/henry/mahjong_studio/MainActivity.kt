@@ -46,7 +46,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "stopCapture" -> { stopService(Intent(this,CaptureService::class.java));result.success(null) }
-                "captureFrame" -> { val service=CaptureService.instance; if(service==null) result.error("STOPPED","屏幕共享已停止",null) else service.frame(result) }
+                "captureFrame" -> { val service=CaptureService.instance; if(service==null) result.error("STOPPED","屏幕共享已停止",null) else service.frame(result, call.argument<Boolean>("handStrip") == true) }
                 "showOverlay", "updateOverlay" -> {
                     if(!Settings.canDrawOverlays(this)) result.error("OVERLAY_PERMISSION","请允许显示在其他应用上层",null)
                     else {

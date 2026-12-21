@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("0.2.9.0")]
+[assembly: System.Reflection.AssemblyVersion("0.2.10.0")]
 [assembly: System.Reflection.AssemblyProduct("雀研 · 四川麻将悬浮指导")]
 
 namespace Queyan {
@@ -212,6 +212,9 @@ namespace Queyan {
             var old=engine;engine=null;if(old!=null)old.Dispose();
             headline.Text="读取已停止";detail.Text="";status.Text="选择窗口可重新连接。";won.Checked=false;
         }
+        static void ObserveLateReply(Task work) {
+            work.ContinueWith(t=>{var ignored=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+        }
         async void Tick() {
             if(busy || selected==null || engine==null)return;
             busy=true;int token=revision;var target=selected;var worker=engine;var id=round;
@@ -219,7 +222,22 @@ namespace Queyan {
             string after=won.Checked?(mode.SelectedIndex==0?"battle":"flow"):null;
             var clock=Stopwatch.StartNew();
             try {
-                var response=await Task.Run(()=>worker.Advise(Desktop.Capture(target,true),id,missing,after,true));
+                var pending=Task.Run(()=>worker.Advise(Desktop.Capture(target,true),id,missing,after,true));
+                // PrintWindow and redirected pipes can both block. A late reply
+                // must never be consumed as the answer to a different hand.
+                if(await Task.WhenAny(pending,Task.Delay(1000))!=pending) {
+                    if(token==revision && !IsDisposed) {
+                        headline.Text="正在重新确认牌面";detail.Text="";
+                    }
+                    if(await Task.WhenAny(pending,Task.Delay(3000))!=pending) {
+                        ObserveLateReply(pending);
+                        if(!IsDisposed && engine==worker) {
+                            Stop();status.Text="牌桌或分析进程响应超时，请重新连接。";
+                        }
+                        return;
+                    }
+                }
+                var response=await pending;
                 if(token!=revision || IsDisposed)return;
                 headline.Text=(string)response["headline"];detail.Text=(string)response["detail"];
                 status.Text="实时读取　·　本帧 "+clock.ElapsedMilliseconds+" 毫秒";

@@ -110,6 +110,9 @@ class _TablePageState extends State<TablePage> {
   double? wallConfidence;
   int candidates = 0;
   Uint8List? preview;
+  bool previewIsStrip = false;
+  // A cropped hand is not a calibration image for a full game window.
+  Uint8List? get fullPreview => previewIsStrip ? null : preview;
   Timer? timer;
   List<Map<String, dynamic>> windows = [];
   List<String> warnings = [];
@@ -327,15 +330,18 @@ class _TablePageState extends State<TablePage> {
     analysis = {'state': 'empty', 'message': '等待新一局', 'options': []};
   }
 
-  Future<void> syncOverlayMessage(String text, {String title = '请检查画面'}) async {
+  Future<bool> syncOverlayMessage(String text, {String title = '请检查画面'}) async {
     if (overlay) {
       try {
         await channel.invokeMethod('showOverlay', {
           'title': '雀研 · $title',
           'text': text,
         });
-      } catch (_) {}
+      } catch (_) {
+        return false;
+      }
     }
+    return true;
   }
 
   Future<void> captureStart() async {
@@ -419,7 +425,9 @@ class _TablePageState extends State<TablePage> {
         status = '读取已开始';
       });
       timer?.cancel();
-      final interval = Duration(milliseconds: joyPipRound ? 200 : 1000);
+      final interval = joyPipRound
+          ? Duration(milliseconds: Platform.isAndroid ? 100 : 200)
+          : const Duration(seconds: 1);
       timer = Timer.periodic(interval, (_) => captureTick());
       await captureTick();
     } catch (e) {
@@ -481,15 +489,25 @@ class _TablePageState extends State<TablePage> {
     setState(() => busy = true);
     final elapsed = Stopwatch()..start();
     try {
-      final data = await channel.invokeMethod<Uint8List>('captureFrame');
+      // The default JoyPip detector only consumes the bottom 28%. Keep full
+      // captures for the foreground, custom regions and all other profiles.
+      final strip =
+          Platform.isAndroid &&
+          joyPipRound &&
+          profiles.current.vision.handRect == null &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused;
+      final data = await channel.invokeMethod<Uint8List>(
+        'captureFrame',
+        strip ? {'handStrip': true} : null,
+      );
       if (generation != captureGeneration || !live) return;
       if (data == null) throw StateError('当前没有新画面');
-      if (canReuseFrame(data)) return;
+      if (strip == previewIsStrip && canReuseFrame(data)) return;
       sinceRecognition
         ..reset()
         ..start();
       final previousKey = lastLiveSnapshot;
-      await processImage(data, generation: generation);
+      await processImage(data, generation: generation, strip: strip);
       if (mounted &&
           live &&
           generation == captureGeneration &&
@@ -549,21 +567,36 @@ class _TablePageState extends State<TablePage> {
     }
   }
 
-  Future<void> processImage(Uint8List data, {int? generation}) {
+  Future<void> processImage(
+    Uint8List data, {
+    int? generation,
+    bool strip = false,
+  }) {
     final task = imageQueue
         .catchError((Object _) {})
-        .then((_) => processImageSerial(data, generation: generation));
+        .then(
+          (_) => processImageSerial(data, generation: generation, strip: strip),
+        );
     imageQueue = task;
     return task;
   }
 
-  Future<void> processImageSerial(Uint8List data, {int? generation}) async {
+  Future<void> processImageSerial(
+    Uint8List data, {
+    int? generation,
+    bool strip = false,
+  }) async {
     if (!mounted || (generation != null && generation != captureGeneration)) {
       return;
     }
     final frame = await recognizer.recognize(
       data,
-      config: profiles.current.vision,
+      config: strip
+          ? const RecognitionConfig(
+              profile: RecognitionProfile.joypip,
+              handRect: NormalizedRegion(0, 0, 1, 1),
+            )
+          : profiles.current.vision,
     );
     if (!mounted || (generation != null && generation != captureGeneration)) {
       return;
@@ -583,6 +616,7 @@ class _TablePageState extends State<TablePage> {
                 )['message']
                 as String;
       setState(() {
+        previewIsStrip = strip;
         preview = data;
         hand = [];
         selectable = null;
@@ -599,7 +633,8 @@ class _TablePageState extends State<TablePage> {
         };
         status = message;
       });
-      await syncOverlayMessage(
+      final token = revision;
+      final delivered = await syncOverlayMessage(
         message,
         title: switch (afterWin) {
           SichuanAfterWin.battle => '已胡 · 旁观',
@@ -607,6 +642,11 @@ class _TablePageState extends State<TablePage> {
           null => '等待读牌',
         },
       );
+      // Empty frames are common after settlement. Reuse only the exact
+      // image and only once the overlay has actually been updated.
+      if (mounted && live && delivered && token == revision) {
+        lastLiveSnapshot = 'empty';
+      }
       return;
     }
     final tracked = tracker.observe(
@@ -615,6 +655,7 @@ class _TablePageState extends State<TablePage> {
       wildcardCopies: rules.wildcardCopies,
     );
     setState(() {
+      previewIsStrip = strip;
       preview = data;
       hand = frame.hand;
       selectable = frame.selectable;
@@ -1163,7 +1204,7 @@ class _TablePageState extends State<TablePage> {
     ],
   );
   Future<void> chooseProfile(int index) async {
-    final lastImage = preview;
+    final lastImage = fullPreview;
     await stop();
     if (!mounted) return;
     setState(() {
@@ -1206,10 +1247,11 @@ class _TablePageState extends State<TablePage> {
     if (!mounted) return;
     final result = await showDialog<GameProfile>(
       context: context,
-      builder: (_) => ProfileEditor(profile: profiles.current, image: preview),
+      builder: (_) =>
+          ProfileEditor(profile: profiles.current, image: fullPreview),
     );
     if (result == null || !mounted) return;
-    final lastImage = preview;
+    final lastImage = fullPreview;
     final index = profiles.items.indexWhere((p) => p.name == result.name);
     setState(() {
       if (index < 0) {
