@@ -88,6 +88,33 @@ void main() {
     },
   );
 
+  testWidgets(
+    'only identical successfully processed live frames bypass recognition',
+    (tester) async {
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('queyan/capture'),
+            (call) async => call.method == 'captureFrame' ? bytes : null,
+          );
+      await tester.pumpWidget(const Studio());
+      final dynamic state = tester.state(find.byType(TablePage));
+      state.profiles.selected = state.profiles.items.length - 1;
+      state.live = true;
+      state.preview = Uint8List.fromList(bytes);
+      state.lastLiveSnapshot = 'delivered';
+      state.sinceRecognition.start();
+      await state.captureTick();
+      expect(state.lastLiveSnapshot, 'delivered');
+      bytes[2] = 4;
+      expect(state.canReuseFrame(bytes), isFalse);
+      bytes[2] = 3;
+      expect(state.canReuseFrame(bytes), isTrue);
+      state.lastLiveSnapshot = null;
+      expect(state.canReuseFrame(bytes), isFalse);
+    },
+  );
+
   for (final size in [
     const Size(320, 640),
     const Size(390, 844),

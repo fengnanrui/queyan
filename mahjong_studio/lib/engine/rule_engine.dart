@@ -79,6 +79,10 @@ class RuleEngine {
   }
 
   static final Map<String, int> _cache = {};
+  // After removing wildcards and the missing suit, the recursive search
+  // depends only on counts and remaining groups/pair. A suited sequence
+  // always stays in the suit of its first occupied tile.
+  static final Map<String, int> _shapeCosts = {};
   static int deckCount(int tile, RuleConfig rules) => rules.wild == tile
       ? rules.wildcardCopies
       : rules.sichuan && tile >= 27
@@ -153,7 +157,7 @@ class RuleEngine {
     }
     final globalKey = '${c.join()}/$wild/$openMelds/${jsonKey(rules)}';
     if (_cache.containsKey(globalKey)) return _cache[globalKey]!;
-    final memo = <String, int>{};
+    final memo = _shapeCosts;
     int search(int groups, int pair) {
       if (groups == 0 && pair == 0) return 0;
       final key = '${c.join()}/$groups/$pair';
@@ -202,6 +206,7 @@ class RuleEngine {
           }
         }
       }
+      if (memo.length >= 16000) memo.clear();
       memo[key] = best;
       return best;
     }
@@ -340,7 +345,8 @@ class RuleEngine {
                   .toList()
             : [],
         'opponent_risk': risk,
-        'priority_reason': must ? '定缺牌优先打出' : '牌型效率优先',
+        'river_seats': rivers.where((river) => river.contains(d)).length,
+        'priority_reason': must ? '手里还有定缺牌，先打缺门。' : '按向听数和有效进张选择。',
       };
       row['point_off_range'] = MahjongEngine.pointOffBand(row);
       rows.add(row);
@@ -349,8 +355,26 @@ class RuleEngine {
       var d = (a['shanten'] as int).compareTo(b['shanten'] as int);
       if (d != 0) return d;
       d = (b['ukeire'] as int).compareTo(a['ukeire'] as int);
+      if (d != 0) return d;
+      // Count distinct opponents, so repeated discards by one seat don't
+      // outweigh evidence from several seats. Never sacrifice efficiency.
+      d = (b['river_seats'] as int).compareTo(a['river_seats'] as int);
       return d != 0 ? d : (a['discard'] as int).compareTo(b['discard'] as int);
     });
+    if (rows.length > 1) {
+      final best = rows.first, next = rows[1];
+      final gain = (best['ukeire'] as int) - (next['ukeire'] as int);
+      if (best['shanten'] != next['shanten']) {
+        best['priority_reason'] = "比打 ${next['tile']} 更接近和牌。";
+      } else if (gain > 0) {
+        best['priority_reason'] = "同向听，比打 ${next['tile']} 多 $gain 张有效进张。";
+      } else if (best['river_seats'] != next['river_seats']) {
+        best['priority_reason'] =
+            "牌效相同，已有 ${best['river_seats']} 家打过 ${best['tile']}，仅作参考。";
+      } else {
+        best['priority_reason'] = "打 ${next['tile']} 的向听数和有效进张数也相同。";
+      }
+    }
     return rows;
   }
 

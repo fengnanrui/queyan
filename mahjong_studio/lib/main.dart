@@ -86,6 +86,7 @@ class _TablePageState extends State<TablePage> {
   int inferredOpen = 0;
   int captureGeneration = 0;
   String? lastLiveSnapshot;
+  final sinceRecognition = Stopwatch();
   bool starting = false;
   String roundId = DateTime.now().microsecondsSinceEpoch.toString();
   Future<void> imageQueue = Future<void>.value();
@@ -453,6 +454,14 @@ class _TablePageState extends State<TablePage> {
     }
   }
 
+  // A single dot can change a tile. Reuse only an exact match after
+  // successful delivery, with a periodic refresh for unchanged streams.
+  bool canReuseFrame(Uint8List data) =>
+      lastLiveSnapshot != null &&
+      sinceRecognition.isRunning &&
+      sinceRecognition.elapsed < const Duration(seconds: 2) &&
+      listEquals(data, preview);
+
   Future<void> captureTick() async {
     if (busy || !live) return;
     final generation = captureGeneration;
@@ -462,6 +471,10 @@ class _TablePageState extends State<TablePage> {
       final data = await channel.invokeMethod<Uint8List>('captureFrame');
       if (generation != captureGeneration || !live) return;
       if (data == null) throw StateError('当前没有新画面');
+      if (canReuseFrame(data)) return;
+      sinceRecognition
+        ..reset()
+        ..start();
       final previousKey = lastLiveSnapshot;
       await processImage(data, generation: generation);
       if (mounted &&
@@ -1594,6 +1607,10 @@ class _TablePageState extends State<TablePage> {
                 ),
               ],
             ),
+            if (options.first['priority_reason'] case final String reason) ...[
+              const SizedBox(height: 12),
+              Text(reason, style: const TextStyle(color: mint, height: 1.5)),
+            ],
             const SizedBox(height: 26),
             Row(
               children: [
