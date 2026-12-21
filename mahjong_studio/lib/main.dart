@@ -150,7 +150,9 @@ class _TablePageState extends State<TablePage> {
   @override
   void dispose() {
     timer?.cancel();
-    channel.invokeMethod('stopCapture');
+    captureGeneration++;
+    revision++;
+    unawaited(_stopNative());
     imageQueue.whenComplete(recognizer.dispose);
     super.dispose();
   }
@@ -446,11 +448,22 @@ class _TablePageState extends State<TablePage> {
         status = '读取已停止';
       });
     }
+    await _stopNative();
+  }
+
+  Future<void> _stopNative() async {
     try {
       await channel.invokeMethod('stopCapture');
+    } catch (e) {
+      if (mounted) notice('停止读取失败：$e');
+    }
+    try {
       await channel.invokeMethod('hideOverlay');
     } catch (e) {
-      notice('停止读取失败：$e');
+      if (mounted) {
+        setState(() => overlay = true);
+        notice('悬浮窗关闭失败，请重试：$e');
+      }
     }
   }
 

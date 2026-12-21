@@ -19,6 +19,28 @@ void main() {
           (call) async => null,
         );
   });
+  testWidgets('stop hides overlay even if native capture stop fails', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('queyan/capture'), (
+          call,
+        ) async {
+          calls.add(call.method);
+          if (call.method == 'stopCapture') {
+            throw PlatformException(code: 'STOP');
+          }
+          return null;
+        });
+    await tester.pumpWidget(const Studio());
+    final dynamic state = tester.state(find.byType(TablePage));
+    state.live = true;
+    state.overlay = true;
+    await state.stop();
+    expect(calls, containsAllInOrder(['stopCapture', 'hideOverlay']));
+  });
+
   testWidgets(
     'new round retains live sharing and invalidates previous advice',
     (tester) async {

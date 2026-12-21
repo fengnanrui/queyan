@@ -6,6 +6,27 @@ import 'package:mahjong_studio/engine/mahjong_engine.dart';
 import 'package:mahjong_studio/engine/rule_engine.dart';
 
 void main() {
+  test('four copies cannot wait on a fifth tile', () {
+    const hand = [1, 1, 1, 1, 3, 4, 5];
+    for (final rules in [
+      const RuleConfig(),
+      const RuleConfig(profile: 'sichuan', missingSuit: 2),
+    ]) {
+      expect(RuleEngine.waits(hand, rules: rules, openMelds: 2), isEmpty);
+      expect(RuleEngine.shanten(hand, rules: rules, openMelds: 2), 1);
+      final draws = RuleEngine.improvingTiles(hand, rules: rules, openMelds: 2);
+      expect(draws, contains(2));
+      expect(draws[9], 4); // Break the quad and wait on the new tile.
+      expect(
+        RuleEngine.shanten([1, 1, 1, 1, 2, 3, 4], rules: rules, openMelds: 2),
+        0,
+      );
+    }
+    const wild = RuleConfig(profile: 'wildcard', wildcardTile: 33);
+    expect(RuleEngine.waits(hand, rules: wild, openMelds: 2), {33: 4});
+    expect(RuleEngine.shanten(hand, rules: wild, openMelds: 2), 0);
+  });
+
   test(
     'equal efficiency uses distinct river seats, never repeated discards',
     () {

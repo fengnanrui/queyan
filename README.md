@@ -1,6 +1,6 @@
 # 雀研 · Queyan
 
-雀研是一款本地麻将学习工具，提供手牌识别、出牌建议和牌效分析。当前版本为 **0.2.8**。
+雀研是一款本地麻将学习工具，提供手牌识别、出牌建议和牌效分析。当前版本为 **0.2.9**。
 
 | 平台 | 功能 |
 | --- | --- |
@@ -11,6 +11,8 @@
 
 在 JoyPip 四川麻将单机桌选择血战到底或血流成河。进入雀研后，选择对应牌桌和定缺花色。自己第一次胡牌后，在雀研确认胡牌状态。血战切换为旁观，血流继续提示锁手后的操作。
 
+在 Mac 或安卓用截图练习时，先选 JoyPip 配置，导入第一张牌桌截图，再设置本局定缺。后续用「续读本局截图」保留定缺，换桌前点「新一局」。
+
 [三端悬浮出牌教程](docs/三端悬浮出牌教程.md) · [规则说明](mahjong_studio/lib/engine/RULES.md)
 
 ## 构建与测试
@@ -20,8 +22,11 @@
 ```sh
 cd mahjong_studio
 flutter pub get
+dart analyze lib test tool windows_coach/engine.dart
 flutter test
 ```
+
+`flutter test` 已包含六组独立引擎校验。性能基准单独运行 `dart test/engine_rule_benchmark.dart`。在含中文的路径下，如果 `flutter analyze` 报 `FormatException: Unterminated string`，可用上面的 `dart analyze` 检查 Dart 源码。
 
 - Android 调试包使用 `flutter build apk --debug`。发布签名由构建者在本地配置。
 - macOS 使用 `flutter build macos --release`。

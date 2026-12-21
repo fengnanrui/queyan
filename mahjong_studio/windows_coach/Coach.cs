@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("0.2.8.0")]
+[assembly: System.Reflection.AssemblyVersion("0.2.9.0")]
 [assembly: System.Reflection.AssemblyProduct("雀研 · 四川麻将悬浮指导")]
 
 namespace Queyan {

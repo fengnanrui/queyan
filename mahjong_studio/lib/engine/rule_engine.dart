@@ -145,6 +145,30 @@ class RuleEngine {
     if (rules.profile == 'legacy') {
       return MahjongEngine.shanten(hand, openMelds: openMelds);
     }
+    final distance = _shapeDistance(hand, rules, openMelds);
+    // A triplet plus a pair can require a fifth copy. Check actual draws
+    // only near tenpai with a quad. A wildcard can fill that slot.
+    if (distance != 0 || rules.wild != null) return distance;
+    final counts = MahjongEngine.counts(hand);
+    if (!counts.contains(4)) return distance;
+    if (hand.length + 3 * openMelds == 14) {
+      for (final discard in hand.toSet()) {
+        final rest = List<int>.of(hand)..remove(discard);
+        if (shanten(rest, rules: rules, openMelds: openMelds) == 0) return 0;
+      }
+      return 1;
+    }
+    for (var t = 0; t < 34; t++) {
+      if (allowed(t, rules) &&
+          counts[t] < 4 &&
+          _shapeDistance([...hand, t], rules, openMelds) == -1) {
+        return 0;
+      }
+    }
+    return 1;
+  }
+
+  static int _shapeDistance(List<int> hand, RuleConfig rules, int openMelds) {
     validate(hand, rules, openMelds, []);
     final c = MahjongEngine.counts(hand);
     var wild = 0;
@@ -242,7 +266,9 @@ class RuleEngine {
     int openMelds = 0,
   }) =>
       hand.length + 3 * openMelds == 14 &&
-      shanten(hand, rules: rules, openMelds: openMelds) == -1;
+      (rules.profile == 'legacy'
+          ? MahjongEngine.shanten(hand, openMelds: openMelds) == -1
+          : _shapeDistance(hand, rules, openMelds) == -1);
   static Map<int, int> improvingTiles(
     List<int> hand, {
     RuleConfig rules = const RuleConfig(),
@@ -250,8 +276,11 @@ class RuleEngine {
     List<int> visible = const [],
   }) {
     validateTiles([...hand, ...visible], rules: rules);
-    final base = shanten(hand, rules: rules, openMelds: openMelds),
-        own = MahjongEngine.counts(hand),
+    final base = shanten(hand, rules: rules, openMelds: openMelds);
+    if (base == 0 && hand.length + 3 * openMelds == 13) {
+      return waits(hand, rules: rules, openMelds: openMelds, visible: visible);
+    }
+    final own = MahjongEngine.counts(hand),
         seen = MahjongEngine.counts(visible),
         out = <int, int>{};
     for (var t = 0; t < (rules.sichuan ? 27 : 34); t++) {
